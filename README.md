@@ -15,7 +15,7 @@
 - **可靠的重新編輯**：匯入純 CSP、單一完整 HTTP 標頭、對應 Reporting-Endpoints，或版本化 JSON 專案。先解析預覽再套用，並可復原／重做。
 - **保留原政策**：未知與過時指令不會無聲遺失，無參數 `sandbox`、`upgrade-insecure-requests` 與空來源清單也能保留。重複指令依瀏覽器採第一個並提出提醒。
 - **檢查設定**：找出 none 混用、關鍵字缺引號、不適用的來源、nonce 樣板、過寬來源及回報設定等問題。錯誤會阻止部署格式輸出；JSON 仍可保存草稿。
-- **六種輸出**：HTTP 回應標頭、純政策值、Nginx、Apache、HTML meta、JSON 專案，可複製或下載。meta 不支援的功能會明確阻止輸出。
+- **七種輸出**：HTTP 回應標頭、純政策值、Nginx、Apache、IIS web.config、HTML meta、JSON 專案，可複製或下載。Windows Server 遷移請參閱 [IIS 部署、PowerShell 驗證與 ZAP 案例](docs/iis-deployment.md)。
 - **理解預期結果**：模擬 URL、行內內容、nonce/hash 與 eval，說明命中的來源規則和觀察模式差異。超出模型範圍時明確提示實測。
 - **部署與教學**：備份、觀察、流程驗證、逐步強制、回復方案、故障對照表、基本觀念與課堂練習。
 - **本機資料**：SHA-256／SHA-384／SHA-512 內容雜湊、明確選擇的瀏覽器草稿與 JSON 備份。無追蹤、外部字型、後端或執行期套件。

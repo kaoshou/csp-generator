@@ -81,6 +81,7 @@
       raw: '純政策值不包含模式與回報端點標頭；請確認部署時使用正確的標頭名稱。',
       nginx: '先備份設定並執行 nginx -t；確認 server/location 的標頭繼承與實際回應。',
       apache: '需 mod_headers。先檢查語法，再確認 CDN/Proxy 沒有加上另一份政策。',
+      iis: '已有 web.config 時，請先備份，再將 remove／add 合併至現有 customHeaders。同名標頭會取代繼承值；另一種 CSP 模式仍可並存。若已有 Reporting-Endpoints 群組，請合併其值。',
       meta: 'meta 功能有限，僅影響它之後載入的內容。優先使用 HTTP 標頭。',
       json: '保存政策、模式、網站來源、回報端點、上線檢查與流程實測紀錄。可保留未修正的草稿。'
     };
@@ -357,8 +358,8 @@
     $('sim-url-field').hidden = $('sim-kind').value !== 'external';
     if (hasSimulated) simulate();
   }
-  function download(content, filename, json = false) {
-    const url = URL.createObjectURL(new Blob([content], { type: json ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8' }));
+  function download(content, filename, mime = 'text/plain') {
+    const url = URL.createObjectURL(new Blob([content], { type: mime + ';charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url; anchor.download = filename; document.body.append(anchor); anchor.click(); anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -397,7 +398,7 @@
       card.scrollIntoView({ block: 'center' });
     }
     if (button.dataset.action === 'open-import') { event.preventDefault(); invalidateImport(); $('import-dialog').showModal(); $('import-text').focus(); }
-    if (button.dataset.action === 'download-project') download(C.exportProject(project), fileStem() + '.csp.json', true);
+    if (button.dataset.action === 'download-project') download(C.exportProject(project), fileStem() + '.csp.json', 'application/json');
     if (button.dataset.action === 'jump-output') { $('policy-output').scrollIntoView({ block: 'center' }); $('policy-output').focus({ preventScroll: true }); }
     if (button.dataset.close) $(button.dataset.close).close();
     if (button.dataset.view || button.dataset.go) { event.preventDefault(); showView(button.dataset.view || button.dataset.go, true); }
@@ -471,7 +472,11 @@
     try { await navigator.clipboard.writeText($('policy-output').value); toast('已複製目前格式的設定。'); }
     catch { $('policy-output').focus(); $('policy-output').select(); toast('瀏覽器未允許自動複製，已選取內容；請使用 Ctrl/Cmd+C。'); }
   });
-  $('download-output').addEventListener('click', () => { const format = $('output-format').value; download($('policy-output').value, fileStem() + ({ json: '.csp.json', meta: '.meta.txt', nginx: '.nginx.conf', apache: '.apache.conf' }[format] || '.csp.txt'), format === 'json'); });
+  $('download-output').addEventListener('click', () => {
+    const format = $('output-format').value;
+    const filename = format === 'iis' ? 'web.config' : fileStem() + ({ json: '.csp.json', meta: '.meta.txt', nginx: '.nginx.conf', apache: '.apache.conf' }[format] || '.csp.txt');
+    download($('policy-output').value, filename, { iis: 'application/xml', json: 'application/json' }[format]);
+  });
   $('import-text').addEventListener('input', invalidateImport);
   $('preview-import').addEventListener('click', previewImport);
   $('import-file').addEventListener('change', async event => {
