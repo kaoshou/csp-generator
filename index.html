@@ -9,9 +9,9 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css?v=2.2.0">
   <script defer src="scripts/catalog.js?v=2.2.0"></script>
-  <script defer src="scripts/core.js?v=2.2.0"></script>
+  <script defer src="scripts/core.js?v=2.2.0-iis1"></script>
   <script defer src="scripts/guidance.js?v=2.2.0"></script>
-  <script defer src="scripts/app.js?v=2.2.0"></script>
+  <script defer src="scripts/app.js?v=2.2.0-iis1"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳至主要內容</a>
@@ -76,7 +76,7 @@
           <div class="local-save-row"><span>需要下次繼續？</span><button class="text-button" id="save-local">儲存在此瀏覽器</button><button class="text-button" id="load-local" hidden>載入本機草稿</button><button class="text-button" id="clear-local" hidden>刪除本機草稿</button></div>
         </div>
         <aside class="output-column" aria-label="政策輸出與診斷">
-          <section class="output-panel"><div class="output-heading"><div><p class="eyebrow">YOUR POLICY</p><h2>即時政策輸出</h2></div><span id="output-mode" class="badge"></span></div><label class="output-select-label" for="output-format">輸出格式</label><select id="output-format"><option value="header">HTTP 回應標頭</option><option value="raw">純 CSP 政策值</option><option value="nginx">Nginx 設定</option><option value="apache">Apache 設定</option><option value="meta">HTML meta</option><option value="json">JSON 專案（可重新編輯）</option></select><label class="sr-only" for="policy-output">產生的政策</label><textarea id="policy-output" readonly spellcheck="false" rows="11"></textarea><p id="output-note" class="output-note"></p><div class="output-actions"><button id="copy-output" class="button mint">複製設定 <span aria-hidden="true">▣</span></button><button id="download-output" class="button output-download" aria-label="下載目前輸出" title="下載目前輸出">↓</button></div><p class="output-footnote">匯出後可再次貼入編輯。保存完整專案請用 JSON。</p></section>
+          <section class="output-panel"><div class="output-heading"><div><p class="eyebrow">YOUR POLICY</p><h2>即時政策輸出</h2></div><span id="output-mode" class="badge"></span></div><label class="output-select-label" for="output-format">輸出格式</label><select id="output-format"><option value="header">HTTP 回應標頭</option><option value="raw">純 CSP 政策值</option><option value="nginx">Nginx 設定</option><option value="apache">Apache 設定</option><option value="iis">IIS web.config</option><option value="meta">HTML meta</option><option value="json">JSON 專案（可重新編輯）</option></select><label class="sr-only" for="policy-output">產生的政策</label><textarea id="policy-output" readonly spellcheck="false" rows="11"></textarea><p id="output-note" class="output-note"></p><div class="output-actions"><button id="copy-output" class="button mint">複製設定 <span aria-hidden="true">▣</span></button><button id="download-output" class="button output-download" aria-label="下載目前輸出" title="下載目前輸出">↓</button></div><p class="output-footnote">若要重新編輯，請保留 HTTP 標頭、純政策值或 JSON 專案。</p></section>
           <section class="panel diagnostics-panel"><div class="panel-heading"><h2>設定檢查</h2><span id="diagnostics-count" class="badge neutral"></span></div><p id="diagnostics-summary" class="field-help"></p><div id="diagnostics"></div><p class="small-note">這是靜態規則檢查，不是安全稽核或相容性保證。</p></section>
           <section id="changes-panel" class="panel" hidden><details><summary><strong>相較匯入政策的變更</strong></summary><pre id="policy-changes"></pre></details></section>
           <a class="next-step" href="#simulator" data-go="simulator"><span><small>下一步</small><strong>這個資源會被擋嗎？</strong></span><span aria-hidden="true">→</span></a>

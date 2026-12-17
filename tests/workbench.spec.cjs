@@ -27,6 +27,30 @@ test('workbench browser regression suite', async ({ page, baseURL }) => {
   console.log(await page.locator('#summary').innerText());
 });
 
+test('downloaded IIS XML decodes to the HTTP headers shown in the editor', async ({ page }) => {
+  await page.goto('index.html');
+  await page.locator('.header-actions [data-action="open-import"]').click();
+  await page.locator('#import-text').fill("Content-Security-Policy-Report-Only: default-src 'self'; report-to ops;\nReporting-Endpoints: ops=\"https://reports.test/log?a=1&b=2\"");
+  await page.locator('#preview-import').click();
+  await page.locator('#apply-import').click();
+  for (const mode of ['report-only', 'enforce']) {
+    await page.locator(`[data-mode="${mode}"]`).click();
+    await page.locator('#output-format').selectOption('header');
+    const expected = await page.locator('#policy-output').inputValue();
+    await page.locator('#output-format').selectOption('iis');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download-output').click()]);
+    expect(download.suggestedFilename()).toBe('web.config');
+    const xml = await require('node:fs/promises').readFile(await download.path(), 'utf8');
+    expect(xml).toBe(await page.locator('#policy-output').inputValue());
+    const headers = await page.evaluate(text => {
+      const doc = new DOMParser().parseFromString(text, 'application/xml');
+      return [...doc.querySelectorAll('configuration > system\\.webServer > httpProtocol > customHeaders > add')]
+        .map(el => el.getAttribute('name') + ': ' + el.getAttribute('value')).join('\n');
+    }, xml);
+    expect(headers).toBe(expected);
+  }
+});
+
 for (const strategy of ['preserve', 'only']) {
   test(`browser enforces the exported ${strategy} hash policy`, async ({ page }) => {
     const inlineScript = 'document.body.dataset.inline = "loaded";';

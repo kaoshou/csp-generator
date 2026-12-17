@@ -118,9 +118,9 @@ document.getElementById('run').addEventListener('click',async()=>{
     click('[data-view="simulator"]');select('#sim-type','frame-src');fill('#sim-url','https://www.youtube.com/embed/demo');click('#run-simulation');assert(q('#simulation-result').classList.contains('blocked'),'基線應封鎖 iframe');assert(q('#simulation-result').textContent.includes('觀察模式'),'未解釋 Report-Only');
     click('[data-view="guidance"]');click('[data-recipe="youtube"]');click('#apply-recipe');click('[data-view="simulator"]');click('#run-simulation');assert(q('#simulation-result').classList.contains('allowed'),'加入來源後應允許');
   });
-  await test('六種輸出與 meta 限制',()=>{
+  await test('七種輸出與 meta 限制',()=>{
     click('[data-view="editor"]');
-    for(const format of ['raw','header','nginx','apache','json']){select('#output-format',format);assert(!q('#copy-output').disabled,format+' 不可輸出');assert(q('#policy-output').value.length>20,format+' 無內容');}
+    for(const format of ['raw','header','nginx','apache','iis','json']){select('#output-format',format);assert(!q('#copy-output').disabled,format+' 不可輸出');assert(q('#policy-output').value.length>20,format+' 無內容');}
     select('#output-format','meta');assert(q('#copy-output').disabled,'Report-Only meta 不應可輸出');
     click('[data-mode="enforce"]');assert(q('#copy-output').disabled,'frame-ancestors meta 不應可輸出');click('[data-mode="report-only"]');select('#output-format','header');
   });

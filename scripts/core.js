@@ -230,6 +230,19 @@
     const quote = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     if (format === 'raw') return policy;
     if (format === 'header') return `${header}: ${policy}${reporting ? '\nReporting-Endpoints: ' + reporting : ''}`;
+    if (format === 'iis') {
+      if (!['report-only', 'enforce'].includes(p.mode)) throw new Error('IIS 匯出需要有效的政策模式。');
+      const headers = [[header, policy]];
+      if (reporting) headers.push(['Reporting-Endpoints', reporting]);
+      const lines = ['<?xml version="1.0" encoding="utf-8"?>', '<configuration>', '  <system.webServer>',
+        '    <httpProtocol>', '      <customHeaders>'];
+      for (const [name, value] of headers) {
+        if (/[^\x20-\x7e]/.test(value)) throw new Error('IIS 標頭需使用可列印 ASCII。請檢查來源、網域與網址編碼。');
+        const attribute = htmlEscape(value).replace(/'/g, '&apos;');
+        lines.push(`        <remove name="${name}" />`, `        <add name="${name}" value="${attribute}" />`);
+      }
+      return lines.concat('      </customHeaders>', '    </httpProtocol>', '  </system.webServer>', '</configuration>').join('\n');
+    }
     if (format === 'nginx') {
       if ((policy + reporting).includes('$')) throw new Error('Nginx 會將 $ 解讀為變數；此靜態輸出無法安全表示。請改用 HTTP 標頭格式，由部署端處理並確認實際回應。');
       return `# 放在適當的 server 或 location；避免重複／衝突標頭，先 nginx -t\nadd_header ${header} "${quote(policy)}" always;${reporting ? '\nadd_header Reporting-Endpoints "' + quote(reporting) + '" always;' : ''}`;
