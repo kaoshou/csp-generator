@@ -1,6 +1,13 @@
 # IIS 遷移與 CSP 驗收
 
-Windows Server 2012 的 IIS 8 和 Windows Server 2025 的 IIS 10 都可使用 `system.webServer/httpProtocol/customHeaders`。請在工作台選擇政策模式，於「即時政策輸出」選 **IIS web.config**，下載後先放在站台目錄以外供比對。同時儲存 JSON，日後可重新編輯。[Microsoft 的 customHeaders 版本與繼承說明](https://learn.microsoft.com/en-us/iis/configuration/system.webserver/httpprotocol/customheaders/)
+Windows Server 2012 的 IIS 8 和 Windows Server 2025 的 IIS 10 都可使用 `system.webServer/httpProtocol/customHeaders`。在工作台選擇政策模式，於「即時政策輸出」選 **IIS web.config**，再依下表選擇匯出範圍。下載檔先存到站台目錄以外，同時儲存 JSON 專案供日後修改。[Microsoft 的 customHeaders 版本與繼承說明](https://learn.microsoft.com/en-us/iis/configuration/system.webserver/httpprotocol/customheaders/)
+
+| 使用情境 | 選擇 | 檔案用途 |
+| --- | --- | --- |
+| 新建站台或準備 PowerShell 驗收 | 新建 web.config | `web.config` 是完整 XML 範本。請勿覆蓋既有檔案。 |
+| 從舊站搬移規則，目標站已有 web.config | 已有 web.config | `customHeaders.fragment.txt` 只含 remove / add，需併入目標站的 customHeaders，不能單獨部署。 |
+
+**使用 nonce 的站台**須由應用程式在每次回應時產生不可預測的新值，同步寫入 CSP 標頭及對應的 script 或 style 元素。靜態 customHeaders 無法逐次更新，因此兩種 IIS 輸出都會停止。可保留 JSON，將 HTTP 標頭當作開發參考。固定的行內內容可使用工作台的雜湊工具，修改內容時須重新計算。[W3C CSP 規範第 7.1 節](https://www.w3.org/TR/CSP3/#nonce-reuse)
 
 ## 步驟一：記錄 2012 現況
 
@@ -26,17 +33,27 @@ $appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
 
 匯出不使用 `<clear />`。remove 作用於 IIS 的 customHeaders 集合。應用程式、中介軟體、反向代理或 CDN 加上的標頭，仍要逐層查核。收到多份強制政策時，瀏覽器會同時套用。另請檢查子應用是否應繼承本次變更，逐一驗證其 HTML。
 
-XML 中的 `&apos;self&apos;`、`&quot;` 與網址中的 `&amp;` 會在 IIS 讀取 XML 後還原。瀏覽器應收到原本的單引號、雙引號及 `&`。若使用 nonce，須由應用程式為每次回應產生，並同步寫入標頭和元素。回報服務則須另外提供 HTTPS 接收端點。[Reporting-Endpoints 說明](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Reporting-Endpoints)
+XML 中的 `&apos;self&apos;`、`&quot;` 與網址中的 `&amp;` 會在 IIS 讀取 XML 後還原。瀏覽器應收到原本的單引號、雙引號及 `&`。回報服務須另外提供 HTTPS 接收端點。[Reporting-Endpoints 說明](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Reporting-Endpoints)
+
+## 在瀏覽器比對登入後的文件
+
+1. 用測試帳號完成登入，從開發者工具 Network 選擇最後載入的 HTML 文件，確認 URL 與狀態碼。避免選到登入轉址、API 或 JS 檔。
+2. 從 Response Headers 只複製 `Content-Security-Policy`、`Content-Security-Policy-Report-Only` 和 `Reporting-Endpoints`。每行保留名稱、冒號與值。請勿貼上 Cookie 或憑證。
+3. 從工作台的 HTTP／IIS 輸出面板或「安全上線」開啟比對視窗。結果依草稿逐項列出。若草稿採觀察模式，卻看到額外的強制政策，先查父層 IIS、應用程式、代理及 CDN，再判斷封鎖原因。
+
+標頭名稱不分大小寫。值會去除兩端空白，再逐字比較。順序、內部空白、額外回報群組等差異會標記為不同，即使實際效果可能相同。關閉視窗後清除貼入內容。工具不會自動勾選驗收項目，也無法得知未貼入的標頭。
 
 ## 步驟三：用 PowerShell 比對最終回應
 
-在可連到測試站的管理端執行下例。以剛匯出的檔案為期望值。若已人工合併其他回報群組，請用經審核、包含完整期望值的 XML 副本。腳本以 GET 讀取指定 HTML，不跟隨重新導向；請使用最終文件網址。若網站會導向登入頁，另以已登入的測試瀏覽器檢查受保護頁面。
+在可連到測試站的管理端，從專案根目錄執行下例。`-ExpectedConfig` 請指定工作台匯出的**完整 web.config**。單獨的 remove/add 合併片段、含 DTD 的 XML，或同名標頭重複的檔案都會在發送請求前遭拒。若已人工合併其他回報群組，請用經審核、包含完整期望值的 XML 副本。腳本以 GET 讀取指定 HTML，不跟隨重新導向。請使用最終文件網址。受保護頁面另以已登入的測試瀏覽器檢查。
 
 ~~~powershell
 .\docs\Test-IisCsp.ps1 -Uri 'https://staging.example.test/portal/index.html' -ExpectedConfig '.\review\web.config'
 ~~~
 
-腳本要求 HTTP 200 HTML，逐一核對 CSP 與選配的 Reporting-Endpoints。缺少預期標頭、重複或合併後值不同，均以錯誤結束。額外的另一種 CSP 或回報標頭會列為警告，請核對其來源。對 2012、2025 測試站以及經代理的對外網址分別記錄結果，並在瀏覽器 Network 確認文件回應。觀察模式先走完實際業務流程，在 Console 檢查違規。若已設定回報，另查接收端是否收到、群組是否正確；傳送可能延遲。
+腳本要求 HTTP 200 HTML。遇到重新導向、404 或 500 等回應時，先依顯示的 HTTP 狀態碼檢查網址和站台。預期的 CSP 與選配的 Reporting-Endpoints 必須各出現一次且逐字相符。缺少、重複或合併後值不同都會報錯。額外的另一種 CSP 或回報標頭會列為警告。比對訊息只列標頭名稱與結果，避免將回報網址中的權杖寫入紀錄。請在瀏覽器 Network 核對實際值及來源。
+
+對 2012、2025 測試站以及經代理的對外網址分別記錄結果。若舊站政策和新站不同，請為兩者各自準備期望檔。觀察模式先走完實際業務流程，在 Console 檢查違規。若已設定回報，另查接收端是否收到、群組是否正確。傳送可能延遲。
 
 若遇 IIS 500.19，先依詳細錯誤辨認：`0x800700b7` 常見於集合重複鍵，`0x80070021` 表示該區段在上層鎖定。請由管理員在獲准層級調整；無須為單一站台全面解鎖。回復時還原這台主機先前備份的站台檔案與實際改過的上層項目，再核對最終回應及受影響流程。[Microsoft 500.19 排錯](https://learn.microsoft.com/en-us/troubleshoot/developer/webapps/iis/site-behavior-performance/http-error-500-19-webpage)
 
@@ -45,9 +62,11 @@ XML 中的 `&apos;self&apos;`、`&quot;` 與網址中的 `&amp;` 會在 IIS 讀�
 在自有測試站準備一頁普通 HTML。用 ZAP 啟動測試瀏覽器，手動開啟該頁，等被動掃描佇列清空。在 History 選取該次 GET，對照 Response 與 Alerts。每階段記錄請求時間、URL、完整標頭、告警 ID 與頁面實測結果。[ZAP 被動掃描](https://www.zaproxy.org/docs/desktop/start/features/pscan/)
 
 1. **觀察**。匯入 `default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self';`。選 Report-Only 後於測試站合併 XML。預期回應具有 Report-Only 標頭，可觀察 [10038-3](https://www.zaproxy.org/docs/alerts/10038-3/)。
-2. **逐項收斂**。教學草稿暫設 `connect-src *`，檢視 [10055-4](https://www.zaproxy.org/docs/alerts/10055-4/) 所描述的過寬來源。假設頁面的 API 都在同源，改為 `connect-src 'self'`。若有跨站 API，依實際需求列出該 HTTPS origin，再測登入與搜尋。
-3. **強制並複測**。在測試站改用強制匯出，依規劃處理舊觀察標頭，再請求同一頁。比對新回應、有效規則與本次告警。舊告警可能仍留在工作階段，可另開新 session。告警依版本、被動規則、實際標頭而異，判讀時保留回應證據。
+2. **辨認過寬來源**。只在隔離的教學頁面，於上述政策加入 `connect-src *`，切換為強制模式並套用至該頁面。再次載入，確認該次 GET 回應帶有強制標頭。對照 [10055-4](https://www.zaproxy.org/docs/alerts/10055-4/) 的 connect-src 範例。這項檢查以實際強制政策為準，僅修改工作台草稿或只送出 Report-Only 都不足以演示。[ZAP 規則實作](https://github.com/zaproxy/zap-extensions/blob/main/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/ContentSecurityPolicyScanRule.java)
+3. **縮小範圍並複測**。若 API 都在同源，將測試頁的強制政策改為 `connect-src 'self'`。如需跨站 API，另列確切的 HTTPS origin。重新載入同一頁，核對新回應與本次告警，再測登入與搜尋。檢查舊觀察標頭是否仍有用途。舊告警可能留在工作階段，可另開新 session。依規則版本與其他並存的政策，告警可能不同，請保留該次回應作為判讀依據。
 
 ## 驗證範圍
 
-程式回歸涵蓋兩種模式、群組與端點配對、XML 編碼、同名 remove/add 順序及非法輸入；瀏覽器測試下載 web.config，用 XML 剖析器讀回值，與工作台 HTTP 標頭逐字比對。遷移驗收仍需在實際 IIS 上確認設定鎖定、父子應用程式繼承、代理最終回應、回報服務與業務流程。本次交付未執行 IIS 部署或 ZAP 掃描。
+程式回歸涵蓋兩種模式、完整檔與片段、群組與端點配對、XML 編碼、同名 remove/add 順序、固定 nonce 和非法輸入。瀏覽器測試下載 web.config，用 XML 剖析器讀回值，與工作台 HTTP 標頭逐字比對。PowerShell 測試使用本機模擬的 HTTP 回應。
+
+遷移驗收仍需在實際 IIS 上確認設定鎖定、父子應用程式繼承、代理最終回應、回報服務與業務流程。本次交付未執行 IIS 部署或 ZAP 掃描。

@@ -16,8 +16,27 @@ for (const [mode, header] of [['report-only', 'Content-Security-Policy-Report-On
     assert.doesNotMatch(core.exportConfig(p, 'iis'), /Reporting-Endpoints/);
     p.directives['report-to'] = ['ops'];
     assert.ok(core.exportConfig(p, 'iis').includes('<remove name="Reporting-Endpoints" />\n        <add name="Reporting-Endpoints" value="ops=&quot;https://reports.test/events?app=ops&amp;env=test&quot;" />'));
+    const fragment = core.exportConfig(p, 'iis-fragment');
+    assert.equal(fragment, core.exportConfig(p, 'iis').split('\n')
+      .filter(line => /^\s*<(add|remove) /.test(line)).map(line => line.trim()).join('\n'));
+    assert.equal(fragment.split('\n').length, 4);
     p.reportingEndpoint = '';
     assert.doesNotMatch(core.exportConfig(p, 'iis'), /Reporting-Endpoints/);
+  });
+
+  test('IIS refuses a static nonce but keeps hashes and HTTP editing in ' + mode, () => {
+    const p = core.createProject();
+    p.mode = mode;
+    for (const name of ['script-src', 'style-src-elem', 'default-src']) {
+      p.directives = { [name]: ["'nonce-YWJjZA=='"] };
+      for (const format of ['iis', 'iis-fragment']) {
+        assert.throws(() => core.exportConfig(p, format), new RegExp(name + '.*nonce'));
+      }
+      assert.match(core.exportConfig(p, 'header'), /nonce-YWJjZA==/);
+      assert.deepEqual(core.importProject(core.exportConfig(p, 'json')), p);
+    }
+    p.directives = { 'script-src': ["'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='", 'https://nonce-cdn.test'] };
+    assert.match(core.exportConfig(p, 'iis-fragment'), /&apos;sha256-.*&apos; https:\/\/nonce-cdn\.test/);
   });
 }
 
@@ -30,5 +49,6 @@ test('IIS rejects invalid policy, endpoint and characters that cannot be emitted
   for (const value of ['a\r\nb', '<tag>', '\u0000', '\uffff']) {
     p.directives['x-future'] = [value];
     assert.throws(() => core.exportConfig(p, 'iis'));
+    assert.throws(() => core.exportConfig(p, 'iis-fragment'));
   }
 });

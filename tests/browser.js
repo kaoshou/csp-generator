@@ -76,7 +76,10 @@ document.getElementById('run').addEventListener('click',async()=>{
       load("frame-src https://maps.test; "+w().CSPCore.serializePolicy(Object.fromEntries(Object.entries(tested.directives).filter(([name])=>name!=='frame-src'))));
       assert(q(maps).value==='retest'&&q(forms).value==='fail','框架變更應只提醒相關流程');
       assert(q('#rollout-note-maps').textContent.includes('通過'),'應保留前次通過紀錄');
+      assert(q('#rollout-fail').textContent==='1'&&q('#rollout-retest').textContent==='1'&&q('#rollout-pass').textContent==='0','過期結果不應重複計入通過');
+      assert(q('#rollout-next').textContent.includes('表單送出與確認'),'下一步應優先指出目前失敗的流程');
       click('#undo');assert(JSON.stringify(readProject())===JSON.stringify(tested),'未復原政策與實測紀錄');
+      assert(q('#rollout-pass').textContent==='1'&&q('#rollout-retest').textContent==='0','復原未更新上線摘要');
       click('#redo');assert(q(maps).value==='retest','重做沒有標示重測');
       select(maps,'pass');assert(!readProject().rollout.flows.maps.needsRetest,'重新通過後仍顯示過期');
       select(forms,'pending');click(backup);click('#load-local');click('#apply-import');
@@ -88,6 +91,26 @@ document.getElementById('run').addEventListener('click',async()=>{
       if(saved===null)storage.removeItem(key);else storage.setItem(key,saved);
       load(JSON.stringify(original));
     }
+  });
+  await test('上線摘要區分手動紀錄與實際驗證，切換模式後重新計算',()=>{
+    const original=readProject(),flows=w().CSPCore.rolloutFlows;
+    const metric=id=>q('#rollout-'+id).textContent;
+    const load=project=>{click('[data-action="open-import"]');fill('#import-text',JSON.stringify(project));click('#preview-import');click('#apply-import');click('[data-view="rollout"]');};
+    try{
+      load(w().CSPCore.createProject());
+      assert(metric('mode')==='Report-Only'&&metric('checked')==='0 / 4'&&metric('next').includes('備份'),'初始摘要不符');
+      for(const input of d().querySelectorAll('[data-rollout-check]'))input.click();
+      assert(metric('checked')==='4 / 4'&&Number(metric('pending'))===flows.length&&metric('next').includes('待測'),'勾選檢查項目不能代替實測');
+      for(const {id} of flows)select('[data-rollout-flow="'+id+'"]','pass');
+      assert(Number(metric('pass'))===flows.length&&metric('next').includes('另行驗證強制模式'),'觀察模式完成後仍需實測強制模式');
+      select('[data-rollout-flow="forms"]','fail');
+      click('[data-mode="enforce"]');
+      assert(metric('mode')==='Enforce'&&metric('checked')==='2 / 4','切換模式未同步手動紀錄');
+      assert(Number(metric('retest'))===flows.length&&metric('fail')==='0'&&metric('pass')==='0'&&metric('next').includes('重測'),'切換模式應將過期結果歸入需重測');
+      for(const input of d().querySelectorAll('[data-rollout-check]:not(:checked)'))input.click();
+      for(const {id} of flows)select('[data-rollout-flow="'+id+'"]','pass');
+      assert(metric('next').includes('人工複核'),'手動紀錄填完後仍需複核部署狀態');
+    }finally{load(original);}
   });
   await test('雜湊預覽可取消、保留繼承清單或只用雜湊，並可復原',async()=>{
     const original=JSON.stringify(readProject());

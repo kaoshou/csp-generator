@@ -67,8 +67,29 @@
     renderRollout();
     if (hasSimulated) simulate();
   }
-  function renderOutput() {
+  function outputFormat() {
     const format = $('output-format').value;
+    return format === 'iis' ? $('iis-scope').value : format;
+  }
+  function iisNote(fragment) {
+    const placement = fragment
+      ? '備份後，將片段合併到現有 customHeaders。同名項目只保留一組 remove / add。'
+      : '完整檔供新站或驗收比對。已有 web.config 請改選合併片段，避免覆蓋其他設定。';
+    const policy = project.mode === 'report-only'
+      ? '取代繼承的 Report-Only。既有強制政策仍會封鎖資源。'
+      : '取代繼承的強制政策。原有 Report-Only 仍會並存。';
+    const group = project.directives['report-to']?.[0];
+    let reporting = '';
+    if (group && project.reportingEndpoint) reporting = `將覆寫整個 Reporting-Endpoints。除 ${group} 外的群組需手動合併。`;
+    else if (group) reporting = `未匯出 Reporting-Endpoints。請確認回應已有 ${group} 群組，或補上 HTTPS 端點。`;
+    else if (project.reportingEndpoint) reporting = '尚未啟用 report-to，已填寫的回報端點不會匯出。';
+    else if (!project.directives['report-uri'] && project.mode === 'report-only') reporting = '未指定回報位置，請在瀏覽器 Console 檢查違規。';
+    return [placement, policy, reporting].filter(Boolean).join('\n');
+  }
+  function renderOutput() {
+    const format = outputFormat();
+    const iis = $('output-format').value === 'iis';
+    $('iis-options').hidden = $('iis-guide').hidden = !iis;
     let valid = true, content;
     try { content = C.exportConfig(project, format); }
     catch (error) { valid = false; content = error.message; }
@@ -76,16 +97,40 @@
     $('policy-output').classList.toggle('invalid', !valid);
     $('copy-output').disabled = !valid;
     $('download-output').disabled = !valid;
+    $('open-response').hidden = !valid || !(iis || format === 'header');
     const notes = {
       header: '設定在網頁文件的 HTTP 回應；不要只加到 JS 或 CSS 檔案。',
       raw: '純政策值不包含模式與回報端點標頭；請確認部署時使用正確的標頭名稱。',
       nginx: '先備份設定並執行 nginx -t；確認 server/location 的標頭繼承與實際回應。',
       apache: '需 mod_headers。先檢查語法，再確認 CDN/Proxy 沒有加上另一份政策。',
-      iis: '已有 web.config 時，請先備份，再將 remove／add 合併至現有 customHeaders。同名標頭會取代繼承值；另一種 CSP 模式仍可並存。若已有 Reporting-Endpoints 群組，請合併其值。',
       meta: 'meta 功能有限，僅影響它之後載入的內容。優先使用 HTTP 標頭。',
       json: '保存政策、模式、網站來源、回報端點、上線檢查與流程實測紀錄。可保留未修正的草稿。'
     };
-    $('output-note').textContent = valid ? notes[format] : '目前無法匯出此格式。仍可用「儲存專案」保留草稿，修正後再部署。';
+    $('output-note').textContent = !valid ? '目前無法匯出此格式。仍可用「儲存專案」保留草稿，修正後再部署。'
+      : iis ? iisNote(format === 'iis-fragment') : notes[format];
+  }
+  function compareResponse() {
+    const result = $('response-result');
+    result.replaceChildren();
+    let rows;
+    try { rows = C.compareResponseHeaders(project, $('response-text').value); }
+    catch (error) { result.textContent = error.message; return; }
+    for (const { name, status } of rows) {
+      const messages = {
+        match: '與草稿一致',
+        missing: '未貼入此標頭。請核對最終文件回應與政策模式。',
+        different: '值不同。請比對空白、順序與實際內容，確認代理是否改寫標頭。',
+        multiple: '偵測到多份設定。請分別檢查父層、應用程式與代理送出的標頭。',
+        extra: name === 'Content-Security-Policy' ? '另有強制政策，仍可能封鎖資源。'
+          : name === 'Reporting-Endpoints' ? '草稿未設定此標頭。請確認回報群組與端點。' : '另有觀察政策，請確認是否仍需保留。'
+      };
+      const row = document.createElement('div');
+      row.className = status === 'match' ? 'matched' : 'review';
+      const label = document.createElement('code');
+      label.textContent = name;
+      row.append(label, messages[status]);
+      result.append(row);
+    }
   }
   function renderDiagnostics() {
     const order = { error: 0, warning: 1, info: 2 };
@@ -186,19 +231,42 @@
   }
   function renderRollout() {
     const { revision, checks, flows } = project.rollout;
+    const observing = project.mode === 'report-only';
+    const checkValues = Object.values(checks);
+    $('rollout-mode').textContent = observing ? 'Report-Only' : 'Enforce';
+    $('rollout-checked').textContent = checkValues.filter(Boolean).length + ' / ' + checkValues.length;
     $('rollout-revision').textContent = '政策第 ' + revision + ' 版';
     for (const input of document.querySelectorAll('[data-rollout-check]')) input.checked = checks[input.dataset.rolloutCheck];
     const counts = { pending: 0, pass: 0, fail: 0, retest: 0 };
-    for (const select of $('rollout-flows').querySelectorAll('select')) {
-      const id = select.dataset.rolloutFlow;
+    const first = {};
+    for (const { id, title } of C.rolloutFlows) {
       const { status, testedRevision, needsRetest } = flows[id];
       const display = needsRetest ? 'retest' : status;
       counts[display]++;
-      select.value = display;
+      first[display] ??= title;
+      $('rollout-flows').querySelector(`[data-rollout-flow="${id}"]`).value = display;
       $('rollout-note-' + id).textContent = testedRevision === null ? ''
         : '第 ' + testedRevision + ' 版實測' + flowStatusLabels[status] + (needsRetest ? '，請重新測試並選擇結果。' : '');
     }
-    $('rollout-summary').textContent = Object.entries(counts).map(([status, count]) => flowStatusLabels[status] + ' ' + count + ' 項').join(' · ');
+    for (const [status, count] of Object.entries(counts)) {
+      const metric = $('rollout-' + status);
+      metric.textContent = count;
+      metric.classList.toggle('has-items', count > 0);
+    }
+    let next;
+    if (counts.fail) next = `先排查「${first.fail}」失敗的原因，修正後再實測。`;
+    else if (counts.retest) next = (checks.response ? '' : '先核對新版回應標頭，再') + `重測「${first.retest}」並更新結果。`;
+    else if (!checks.backup) next = '備份伺服器或 CDN 原有設定，確認如何回復。';
+    else if (!checks.response) next = observing
+      ? '核對網頁文件的 Report-Only 回應標頭，並確認能查看違規紀錄。'
+      : '在測試環境核對強制模式的回應標頭，並檢查實際封鎖情形。';
+    else if (counts.pending) next = '實測適用的待測流程，逐項記錄結果。';
+    else if (!checks.journeys) next = '確認各種使用者角色與瀏覽器都已完成實測。';
+    else if (!checks.monitoring) next = '指定監控與回復設定的負責人。';
+    else next = observing
+      ? '紀錄已填完。請在測試環境另行驗證強制模式的封鎖效果。'
+      : '紀錄已填完。請人工複核實際回應、監控資料與回復方案，再決定是否擴大部署。';
+    $('rollout-next').textContent = next;
   }
   function showView(view, focus = false) {
     if (!['editor', 'guidance', 'simulator', 'rollout', 'learn'].includes(view)) view = 'editor';
@@ -398,6 +466,11 @@
       card.scrollIntoView({ block: 'center' });
     }
     if (button.dataset.action === 'open-import') { event.preventDefault(); invalidateImport(); $('import-dialog').showModal(); $('import-text').focus(); }
+    if (button.dataset.action === 'open-response') {
+      $('response-mode').textContent = project.mode === 'report-only' ? '草稿 · Report-Only' : '草稿 · Enforce';
+      $('response-dialog').showModal();
+      $('response-text').focus();
+    }
     if (button.dataset.action === 'download-project') download(C.exportProject(project), fileStem() + '.csp.json', 'application/json');
     if (button.dataset.action === 'jump-output') { $('policy-output').scrollIntoView({ block: 'center' }); $('policy-output').focus({ preventScroll: true }); }
     if (button.dataset.close) $(button.dataset.close).close();
@@ -468,13 +541,24 @@
   $('undo').addEventListener('click', () => { if (!history.length) return; future.push(C.clone(project)); project = history.pop(); lastEdit.key = null; renderDerived(); renderRules(); toast('已復原。'); });
   $('redo').addEventListener('click', () => { if (!future.length) return; history.push(C.clone(project)); project = future.pop(); lastEdit.key = null; renderDerived(); renderRules(); toast('已重做。'); });
   $('output-format').addEventListener('change', renderOutput);
+  $('iis-scope').addEventListener('change', renderOutput);
+  if (location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+    $('iis-guide').href = 'docs/iis-deployment.md';
+  }
+  $('compare-response').addEventListener('click', compareResponse);
+  $('response-text').addEventListener('input', () => $('response-result').replaceChildren());
+  $('response-dialog').addEventListener('close', () => {
+    $('response-text').value = '';
+    $('response-result').replaceChildren();
+  });
   $('copy-output').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('policy-output').value); toast('已複製目前格式的設定。'); }
     catch { $('policy-output').focus(); $('policy-output').select(); toast('瀏覽器未允許自動複製，已選取內容；請使用 Ctrl/Cmd+C。'); }
   });
   $('download-output').addEventListener('click', () => {
-    const format = $('output-format').value;
-    const filename = format === 'iis' ? 'web.config' : fileStem() + ({ json: '.csp.json', meta: '.meta.txt', nginx: '.nginx.conf', apache: '.apache.conf' }[format] || '.csp.txt');
+    const format = outputFormat();
+    const filename = format === 'iis' ? 'web.config' : format === 'iis-fragment' ? 'customHeaders.fragment.txt'
+      : fileStem() + ({ json: '.csp.json', meta: '.meta.txt', nginx: '.nginx.conf', apache: '.apache.conf' }[format] || '.csp.txt');
     download($('policy-output').value, filename, { iis: 'application/xml', json: 'application/json' }[format]);
   });
   $('import-text').addEventListener('input', invalidateImport);

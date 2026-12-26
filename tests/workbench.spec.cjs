@@ -38,6 +38,8 @@ test('downloaded IIS XML decodes to the HTTP headers shown in the editor', async
     await page.locator('#output-format').selectOption('header');
     const expected = await page.locator('#policy-output').inputValue();
     await page.locator('#output-format').selectOption('iis');
+    await expect(page.locator('#output-note')).toContainText('覆寫整個 Reporting-Endpoints');
+    await expect(page.locator('#output-note')).toContainText(mode === 'report-only' ? '既有強制政策仍會封鎖' : '原有 Report-Only');
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download-output').click()]);
     expect(download.suggestedFilename()).toBe('web.config');
     const xml = await require('node:fs/promises').readFile(await download.path(), 'utf8');
@@ -48,7 +50,76 @@ test('downloaded IIS XML decodes to the HTTP headers shown in the editor', async
         .map(el => el.getAttribute('name') + ': ' + el.getAttribute('value')).join('\n');
     }, xml);
     expect(headers).toBe(expected);
+
+    await page.locator('#iis-scope').selectOption('iis-fragment');
+    await expect(page.locator('#output-note')).toContainText('合併到現有 customHeaders');
+    const [fragment] = await Promise.all([page.waitForEvent('download'), page.locator('#download-output').click()]);
+    expect(fragment.suggestedFilename()).toBe('customHeaders.fragment.txt');
+    const entries = await require('node:fs/promises').readFile(await fragment.path(), 'utf8');
+    expect(entries).toBe(xml.split('\n').filter(line => /^\s*<(remove|add) /.test(line)).map(line => line.trim()).join('\n'));
+    expect(entries).toBe(await page.locator('#policy-output').inputValue());
+    await page.locator('#iis-scope').selectOption('iis');
   }
+});
+
+test('IIS options reflect missing reporting details and block fixed nonces without changing the draft', async ({ page }) => {
+  await page.goto('index.html');
+  const format = page.locator('#output-format');
+  await format.selectOption('iis');
+  await expect(page.locator('#output-note')).toContainText('Console');
+  await page.locator('.advanced-panel summary').click();
+  await page.locator('#reporting-endpoint').fill('https://reports.test/events');
+  await expect(page.locator('#output-note')).toContainText('尚未啟用 report-to');
+  await page.locator('.header-actions [data-action="open-import"]').click();
+  await page.locator('#import-text').fill("Content-Security-Policy: script-src 'nonce-YWJjZA=='; report-to ops;");
+  await page.locator('#preview-import').click();
+  await page.locator('#apply-import').click();
+  for (const scope of ['iis', 'iis-fragment']) {
+    await page.locator('#iis-scope').selectOption(scope);
+    await expect(page.locator('#policy-output')).toHaveValue(/script-src.*nonce/);
+    await expect(page.locator('#copy-output')).toBeDisabled();
+    await expect(page.locator('#download-output')).toBeDisabled();
+  }
+  await format.selectOption('header');
+  await expect(page.locator('#iis-options')).toBeHidden();
+  await expect(page.locator('#policy-output')).toHaveValue(/^Content-Security-Policy: script-src 'nonce-YWJjZA=='/);
+  await expect(page.locator('#download-output')).toBeEnabled();
+  await page.locator('[data-rule="script-src"] summary').click();
+  await page.locator('[data-values="script-src"]').fill("'self'");
+  await format.selectOption('iis');
+  await expect(page.locator('#output-note')).toContainText('回應已有 ops 群組');
+  await expect(page.locator('#download-output')).toBeEnabled();
+});
+
+test('local response comparison flags coexisting policies and clears input on close', async ({ page }) => {
+  await page.goto('index.html');
+  const expected = await page.locator('#policy-output').inputValue();
+  await page.locator('#output-format').selectOption('iis');
+  await page.locator('#open-response').click();
+  const input = page.locator('#response-text');
+  const result = page.locator('#response-result');
+  await input.fill(expected + "\nContent-Security-Policy: default-src 'none';");
+  await page.locator('#compare-response').click();
+  await expect(result).toContainText('與草稿一致');
+  await expect(result).toContainText('另有強制政策');
+  await input.fill('Set-Cookie: PRIVATE_EXAMPLE');
+  await expect(result).toBeEmpty();
+  await page.locator('#compare-response').click();
+  await expect(result).toContainText('請移除其他行');
+  await expect(result).not.toContainText('PRIVATE_EXAMPLE');
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(result).toBeEmpty();
+  await page.locator('#output-format').selectOption('header');
+  await expect(page.locator('#policy-output')).toHaveValue(expected);
+  await page.locator('[data-view="rollout"]').click();
+  await page.locator('#view-rollout [data-action="open-response"]').click();
+  await expect(page.locator('#response-mode')).toContainText('Report-Only');
+  await input.fill(expected);
+  await page.locator('#compare-response').click();
+  await expect(result).toContainText('與草稿一致');
+  await page.locator('#response-dialog .dialog-actions [data-close]').click();
+  await expect(page.locator('[data-rollout-check="response"]')).not.toBeChecked();
 });
 
 for (const strategy of ['preserve', 'only']) {
@@ -117,5 +188,21 @@ test.describe('mobile navigation', () => {
     await primer.locator('.primer-back').tap();
     await expect(primer).toHaveURL(new URL('index.html#editor', baseURL).href);
     await expect(primer.locator('#view-editor')).toBeVisible();
+  });
+
+  test('IIS merge and response check fit a narrow viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.goto('index.html');
+    await page.locator('[data-action="jump-output"]').tap();
+    await page.locator('#output-format').selectOption('iis');
+    await page.locator('#iis-scope').selectOption('iis-fragment');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.locator('#open-response').tap();
+    await page.locator('#response-text').fill("Content-Security-Policy-Report-Only: default-src 'self';");
+    await page.locator('#compare-response').tap();
+    await expect(page.locator('#response-result')).toContainText('值不同');
+    expect(await page.locator('#response-dialog').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+    await page.locator('#response-dialog .dialog-actions [data-close]').tap();
+    await expect(page.locator('#response-text')).toHaveValue('');
   });
 });
