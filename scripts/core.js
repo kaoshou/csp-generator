@@ -219,17 +219,67 @@
     return issues;
   }
   const htmlEscape = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  function exportConfig(p, format) {
-    if (format === 'json') return exportProject(p);
+  const csp = 'Content-Security-Policy', reportOnly = csp + '-Report-Only', endpoints = 'Reporting-Endpoints';
+  const managedHeaders = [csp, reportOnly, endpoints];
+  function responseHeaders(p) {
     const errors = validate(p).filter(i => i.level === 'error');
     if (errors.length) throw new Error('請先修正設定錯誤：' + errors.map(i => `${i.directive}：${i.message}`).join('\n'));
-    const policy = serializePolicy(p.directives);
-    const header = p.mode === 'report-only' ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy';
+    if (!['report-only', 'enforce'].includes(p.mode)) throw new Error('請選擇有效的政策模式。');
+    const headers = [[p.mode === 'report-only' ? reportOnly : csp, serializePolicy(p.directives)]];
     const group = p.directives['report-to']?.[0];
-    const reporting = group && p.reportingEndpoint ? `${group}="${p.reportingEndpoint}"` : '';
+    if (group && p.reportingEndpoint) headers.push([endpoints, `${group}="${p.reportingEndpoint}"`]);
+    return headers;
+  }
+  // Compare only the three supported fields. Never return pasted values or combine policies.
+  function compareResponseHeaders(p, text) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 200000 || controls.test(text) || /\r(?!\n)/.test(text)) {
+      throw new Error('請貼上同一份文件的回應標頭，每行一個，最多 20 萬字元。');
+    }
+    const expected = new Map(responseHeaders(p));
+    const received = new Map();
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const colon = line.indexOf(':');
+      const key = line.slice(0, colon).trim().toLowerCase();
+      const name = managedHeaders.find(item => item.toLowerCase() === key);
+      if (!name || colon < 1) throw new Error('只接受 CSP、CSP Report-Only 與 Reporting-Endpoints 三種完整標頭。請移除其他行。');
+      if (!received.has(name)) received.set(name, []);
+      received.get(name).push(line.slice(colon + 1).trim());
+    }
+    const names = new Set([...expected.keys(), ...received.keys()]);
+    return [...names].map(name => {
+      const values = received.get(name);
+      if (!values) return { name, status: 'missing' };
+      if (values.length > 1 || (name !== endpoints && values[0].includes(','))) return { name, status: 'multiple' };
+      if (!expected.has(name)) return { name, status: 'extra' };
+      return { name, status: values[0] === expected.get(name) ? 'match' : 'different' };
+    });
+  }
+  function exportConfig(p, format) {
+    if (format === 'json') return exportProject(p);
+    const headers = responseHeaders(p);
+    const [[header, policy]] = headers;
+    const reporting = headers[1]?.[1] || '';
     const quote = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     if (format === 'raw') return policy;
-    if (format === 'header') return `${header}: ${policy}${reporting ? '\nReporting-Endpoints: ' + reporting : ''}`;
+    if (format === 'header') return headers.map(([name, value]) => name + ': ' + value).join('\n');
+    if (format === 'iis' || format === 'iis-fragment') {
+      for (const [name, values] of Object.entries(p.directives)) {
+        if (catalog.byName[name]?.kind === 'sources' && values.some(value => value.startsWith("'nonce-"))) {
+          throw new Error(`${name} 含有 nonce。IIS 靜態標頭會重複使用同一個值。請由應用程式為每次回應產生新的 nonce，同步寫入標頭及元素。若行內內容固定，可改用 CSP 雜湊。`);
+        }
+      }
+      const entries = [];
+      for (const [name, value] of headers) {
+        if (/[^\x20-\x7e]/.test(value)) throw new Error('IIS 標頭需使用可列印 ASCII。請檢查來源、網域與網址編碼。');
+        const attribute = htmlEscape(value).replace(/'/g, '&apos;');
+        entries.push(`<remove name="${name}" />`, `<add name="${name}" value="${attribute}" />`);
+      }
+      if (format === 'iis-fragment') return entries.join('\n');
+      return ['<?xml version="1.0" encoding="utf-8"?>', '<configuration>', '  <system.webServer>',
+        '    <httpProtocol>', '      <customHeaders>', ...entries.map(entry => '        ' + entry),
+        '      </customHeaders>', '    </httpProtocol>', '  </system.webServer>', '</configuration>'].join('\n');
+    }
     if (format === 'nginx') {
       if ((policy + reporting).includes('$')) throw new Error('Nginx 會將 $ 解讀為變數；此靜態輸出無法安全表示。請改用 HTTP 標頭格式，由部署端處理並確認實際回應。');
       return `# 放在適當的 server 或 location；避免重複／衝突標頭，先 nginx -t\nadd_header ${header} "${quote(policy)}" always;${reporting ? '\nadd_header Reporting-Endpoints "' + quote(reporting) + '" always;' : ''}`;
@@ -369,5 +419,5 @@
     const hash = await globalThis.crypto.subtle.digest(algorithm, new TextEncoder().encode(text));
     return "'" + algorithm.toLowerCase().replace('-', '') + '-' + btoa(String.fromCharCode(...new Uint8Array(hash))) + "'";
   }
-  return { createProject, parsePolicy, serializePolicy, importProject, exportProject, effectiveDirective, validOrigin, validate, exportConfig, clone, simulate, proposeHash, hashSource, rolloutFlows, updateRollout };
+  return { createProject, parsePolicy, serializePolicy, importProject, exportProject, effectiveDirective, validOrigin, validate, exportConfig, compareResponseHeaders, clone, simulate, proposeHash, hashSource, rolloutFlows, updateRollout };
 });

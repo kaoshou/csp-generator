@@ -1,5 +1,17 @@
 # CSP 工作台驗證紀錄
 
+## IIS 匯出與遷移驗收工具
+
+2026-12-26 在 Windows 本機執行，使用開發分支及模擬 HTTP 回應。
+
+| 項目 | 結果 | 實際檢查範圍 |
+| --- | --- | --- |
+| `npm test` | 77 項通過，無跳過 | 含 PowerShell 模擬案例、XML 跳脫、繼承項目輸出順序、固定 nonce 限制、雜湊與標頭比對。 |
+| `npm run test:browser` | 24 項通過 | Chromium、Firefox、WebKit 各 8 項，每個引擎都包含工作台的 20 組操作回歸。涵蓋兩種政策模式、實際下載完整檔與合併片段、XML 解碼比對、關閉清除貼入值、手動驗收狀態及 320px 和 390px 操作。 |
+| PowerShell 7.7 與 Windows PowerShell 5.1 | 各 14 個模擬案例通過 | 以本機 HTTP 伺服器測試正常、額外、缺少、重複與變更標頭，另測非 HTML、302、404、500，以及請求前拒絕四種無效參考檔。 |
+
+PowerShell 7.7 的案例已包含在 `npm test`。Windows PowerShell 5.1 另行執行。未在 Windows Server 2012 或 2025 上部署，未測實際 IIS 繼承、代理、回報收件或 ZAP 告警。實機操作見 [IIS 遷移指南](iis-deployment.md)。
+
 ## 2.1.1 CSP 歷史與原理介紹頁
 
 2026-11-11，本機驗證完成：

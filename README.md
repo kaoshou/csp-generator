@@ -15,7 +15,8 @@
 - **可靠的重新編輯**：匯入純 CSP、單一完整 HTTP 標頭、對應 Reporting-Endpoints，或版本化 JSON 專案。先解析預覽再套用，並可復原／重做。
 - **保留原政策**：未知與過時指令不會無聲遺失，無參數 `sandbox`、`upgrade-insecure-requests` 與空來源清單也能保留。重複指令依瀏覽器採第一個並提出提醒。
 - **檢查設定**：找出 none 混用、關鍵字缺引號、不適用的來源、nonce 樣板、過寬來源及回報設定等問題。錯誤會阻止部署格式輸出；JSON 仍可保存草稿。
-- **六種輸出**：HTTP 回應標頭、純政策值、Nginx、Apache、HTML meta、JSON 專案，可複製或下載。meta 不支援的功能會明確阻止輸出。
+- **七種輸出**涵蓋 HTTP 回應標頭、純政策值、Nginx、Apache、IIS web.config、HTML meta、JSON 專案。IIS 可選完整檔或合併片段，會阻止匯出固定 nonce。Windows Server 遷移請參閱 [IIS 部署、PowerShell 驗證與 ZAP 案例](docs/iis-deployment.md)。
+- **回應標頭比對**可從 HTTP／IIS 輸出或「安全上線」開啟。貼上同一份 HTML 回應的 CSP、Report-Only 與 Reporting-Endpoints，逐項確認是否缺少、重複、不同或額外出現。貼入內容只在本機處理，關閉視窗即清除。
 - **理解預期結果**：模擬 URL、行內內容、nonce/hash 與 eval，說明命中的來源規則和觀察模式差異。超出模型範圍時明確提示實測。
 - **部署與教學**：備份、觀察、流程驗證、逐步強制、回復方案、故障對照表、基本觀念與課堂練習。
 - **本機資料**：SHA-256／SHA-384／SHA-512 內容雜湊、明確選擇的瀏覽器草稿與 JSON 備份。無追蹤、外部字型、後端或執行期套件。
@@ -31,7 +32,7 @@
 5. 選擇部署格式複製／下載；用「儲存專案」另存 `.csp.json`，下次可完整還原。
 6. 按「安全上線」流程測試，確認最終 HTTP 回應，再逐步使用強制模式。
 
-純政策值不包含模式、網站來源及獨立回報標頭；要完整保存請使用 JSON。可直接重新匯入 HTTP 標頭與政策值；Nginx／Apache／meta 是部署片段，重新編輯時請取出政策值，或使用 JSON 專案。多份 CSP 政策具有交集效果，本工具一次編輯一份，不會將它們合併成較寬鬆的規則。
+純政策值不包含模式、網站來源及獨立回報標頭。要完整保存請使用 JSON。可直接重新匯入 HTTP 標頭與政策值。Nginx、Apache、IIS 和 meta 輸出含有各自的跳脫與格式，重新編輯時請使用原始 HTTP 標頭或 JSON 專案。多份強制 CSP 政策具有交集效果，本工具一次編輯一份，不會將它們合併成較寬鬆的規則。
 
 「儲存在此瀏覽器」只在點擊時儲存，不會自動保存後續修改，也不會自動載入／覆蓋目前工作。清除瀏覽器資料可能刪除草稿；正式設定請保留 JSON 備份。
 
@@ -53,6 +54,14 @@ node --check scripts/catalog.js
 ```
 
 自動測試涵蓋匯入／輸出往返、JSON 格式、重複／空指令、CSP fallback、來源／路徑／連接埠匹配、行內腳本、hash、sandbox 與伺服器輸出字元處理。瀏覽器驗證紀錄見 [docs/verification.md](docs/verification.md)。
+
+若有 `pwsh` 或 Windows PowerShell，`npm test` 另會使用本機 HTTP 伺服器測試 [PowerShell 驗收腳本](docs/Test-IisCsp.ps1)。沒有 PowerShell 時會列為跳過。在同時安裝兩者的 Windows 電腦，可指定用 Windows PowerShell 再測一次。
+
+```powershell
+$env:IIS_TEST_SHELL = 'powershell.exe'
+node --test tests/iis-powershell.test.cjs
+Remove-Item Env:IIS_TEST_SHELL
+```
 
 啟動本機伺服器後，亦可開啟 <http://127.0.0.1:4173/tests/browser.html> 手動執行瀏覽器回歸測試，涵蓋真實瀏覽器 File／DataTransfer、UI 事件與非同步雜湊；僅操作 iframe 中產生的測試資料，不選取本機檔案。`_config.yml` 將測試與開發文件排除於 GitHub Pages 正式輸出。
 
